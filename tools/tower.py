@@ -25,6 +25,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import tomllib
 import urllib.error
 import urllib.parse
@@ -52,6 +53,9 @@ PRESETS: dict[str, tuple[list[list[str]], str]] = {
 }
 # tower 自身が作業する間だけ使う一時トークンの権限
 WORK_PRESETS = ["kv", "d1", "r2", "dns"]
+
+# 作ったばかりのトークンが 401 のときに待つ秒数（合計で約40秒）。テストでは短くする
+FRESH_TOKEN_WAITS = [float(x) for x in os.environ.get("TOWER_FRESH_TOKEN_WAITS", "2,4,8,12,15").split(",") if x]
 
 SECRET_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -164,19 +168,27 @@ class Cloudflare:
     def call(self, method: str, path: str, body: dict | None = None, token: str | None = None):
         url = API + path
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(url, data=data, method=method)
-        req.add_header("Authorization", f"Bearer {token or self.token}")
-        req.add_header("Content-Type", "application/json")
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                payload = json.loads(r.read() or b"{}")
-        except urllib.error.HTTPError as e:
+        # 作ったばかりのトークンは、Cloudflare の各サービスに行き渡るまで数秒〜十数秒
+        # 「認証エラー（401）」になることがある。親トークン以外で 401 のときだけ、少し待ってやり直す。
+        waits = FRESH_TOKEN_WAITS if token is not None else []
+        for attempt in range(len(waits) + 1):
+            req = urllib.request.Request(url, data=data, method=method)
+            req.add_header("Authorization", f"Bearer {token or self.token}")
+            req.add_header("Content-Type", "application/json")
             try:
-                payload = json.loads(e.read() or b"{}")
-            except ValueError:
-                payload = {}
-            msgs = "; ".join(f"{x.get('code')}: {x.get('message')}" for x in payload.get("errors", []))
-            raise TowerError(f"Cloudflare {method} {path} が失敗（{e.code}）{msgs}")
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    payload = json.loads(r.read() or b"{}")
+                break
+            except urllib.error.HTTPError as e:
+                if e.code == 401 and attempt < len(waits):
+                    time.sleep(waits[attempt])
+                    continue
+                try:
+                    payload = json.loads(e.read() or b"{}")
+                except ValueError:
+                    payload = {}
+                msgs = "; ".join(f"{x.get('code')}: {x.get('message')}" for x in payload.get("errors", []))
+                raise TowerError(f"Cloudflare {method} {path} が失敗（{e.code}）{msgs}")
         if not payload.get("success", True):
             raise TowerError(f"Cloudflare {method} {path} が失敗: {payload.get('errors')}")
         return payload

@@ -40,6 +40,8 @@ class FakeCF:
         self.zones = [{"id": "zone-fake", "name": "otter.example"}]
         self.dns = []
         self.calls = []
+        self.slow_tokens = 0   # 作ったばかりのトークンを、最初の何回か「認証エラー」にする
+        self.not_ready = {}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -81,6 +83,9 @@ class Handler(BaseHTTPRequestHandler):
         cf.calls.append((method, path, who["name"] if who else None))
         if not who:
             return self._err(401, "bad token")
+        if cf.not_ready.get(who["id"], 0) > 0:
+            cf.not_ready[who["id"]] -= 1
+            return self._err(401, "Authentication error")
         A = f"/accounts/{ACCOUNT}"
         is_master = who["id"] == "master"
         if path.startswith(A + "/tokens") and not is_master:
@@ -101,6 +106,8 @@ class Handler(BaseHTTPRequestHandler):
             t = {"id": tid, "name": body["name"], "status": "active", "value": "cfat_" + uuid.uuid4().hex,
                  "expires_on": body.get("expires_on"), "policies": body["policies"]}
             cf.tokens[tid] = t
+            if cf.slow_tokens:
+                cf.not_ready[tid] = cf.slow_tokens
             return self._ok(dict(t))
         m = re.fullmatch(A + r"/tokens/(\w+)", path)
         if m and method == "DELETE":
@@ -197,6 +204,7 @@ class TowerTest(unittest.TestCase):
             "FAKE_GH_LOG": self.ghlog, "TOWER_PROJECTS": os.path.join(self.projdir, "*.toml"),
             "PATH": bindir + os.pathsep + os.environ["PATH"],
             "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1",
+            "TOWER_FRESH_TOKEN_WAITS": "0.01,0.01,0.01",
         }
         self._old = {k: os.environ.get(k) for k in list(self.env) + ["FAKE_GH_FAIL", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]}
         os.environ.update(self.env)
@@ -305,6 +313,21 @@ proxied = true
         self.assertEqual(len(self.cf.kv), 1)
         self.assertEqual(len(self.cf.dns), 1)
         self.assertEqual([t["id"] for t in self.app_tokens()], [before])
+
+    def test_fresh_token_is_given_time(self):
+        # 作ったばかりの一時トークンが、最初の2回は「認証エラー」になる（Cloudflare 側に行き渡る前）
+        self.cf.slow_tokens = 2
+        self.project("otter.toml", self.BASIC)
+        code, out = self.run_tower("apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([d["name"] for d in self.cf.d1], ["otter-db"])
+        # いつまでも通らないトークンは、待ったうえで失敗として知らせる（黙って進まない）
+        Handler.cf = self.cf = FakeCF()
+        self.cf.slow_tokens = 50
+        code, out = self.run_tower("apply")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("401", out)
+        self.assertEqual(self.cf.d1, [])
 
     def test_permission_change_rotates(self):
         self.project("otter.toml", 'repo = "kajisho5/sample-otter-app"\npermissions = ["workers"]\n')
