@@ -29,3 +29,11 @@ type = "AAAA"
 name = "backhaul"
 content = "100::"
 proxied = true
+
+# Zoom のアプリ審査で「seventh-well.com の持ち主である」ことを示すための目印（Zoom の申請ページが出した値。秘密ではない）
+[[dns]]
+zone = "seventh-well.com"
+type = "TXT"
+name = "@"
+content = "zoom-domain-verification=ZOOM_verify_af3fb6c07ba64b52a1a82d0d450f3218"
+ttl = 3600
