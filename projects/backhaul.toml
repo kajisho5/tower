@@ -1,0 +1,22 @@
+# backhaul の入場券サーバー（ライセンスキーの確認、Zoom の入場券づくり、Zoom サインインの受け口）
+# 公開先: Worker「backhaul-gate」（backhaul-gate.seventh-well.com）
+repo = "kajisho5/backhaul"
+
+# workers        … Worker の公開
+# workers_routes … backhaul-gate.seventh-well.com へのつなぎ込み
+# d1             … ライセンスと登録PCの表（データベース「backhaul-gate」）
+permissions = ["workers", "workers_routes", "d1"]
+zones = ["seventh-well.com"]
+expires_days = 90
+
+[[d1]]
+name = "backhaul-gate"
+location = "apac"
+
+# backhaul-gate.seventh-well.com を Cloudflare 経由にするための目印（行き先は Worker が受ける）
+[[dns]]
+zone = "seventh-well.com"
+type = "AAAA"
+name = "backhaul-gate"
+content = "100::"
+proxied = true
