@@ -1,0 +1,17 @@
+# Livecarrier の紹介と配布のページ（site/。ファイルを置くだけで、サーバー側の処理は持たない）
+# 公開先: Worker「livecarrier-site」（livecarrier.seventh-well.com）
+repo = "kajisho5/Livecarrier"
+
+# workers        … Worker の公開
+# workers_routes … livecarrier.seventh-well.com へのつなぎ込み
+permissions = ["workers", "workers_routes"]
+zones = ["seventh-well.com"]
+expires_days = 90
+
+# livecarrier.seventh-well.com を Cloudflare 経由にするための目印（行き先は Worker が受ける）
+[[dns]]
+zone = "seventh-well.com"
+type = "AAAA"
+name = "livecarrier"
+content = "100::"
+proxied = true
