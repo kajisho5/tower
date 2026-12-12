@@ -1,0 +1,8 @@
+# onsec の現場時計（時刻を返す小さなサーバーと、時計の画面）
+# 公開先: Worker「onsec」（onsec.<アカウント>.workers.dev）
+repo = "kajisho5/onsec"
+
+# workers … Worker の公開（画面のファイルも Worker から配る）
+permissions = ["workers"]
+zones = []
+expires_days = 90
