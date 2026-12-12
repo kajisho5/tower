@@ -1,9 +1,9 @@
-# しずかカメラ（iPhone の無音カメラ）のサポートとプライバシーポリシーのページ
-# 公開先: Worker「shizuka-camera-site」（shizuka-camera.seventh-well.com）。中身は静的なページだけ
+# Sotto（旧称：しずかカメラ。iPhone の無音カメラ）の紹介・ヘルプ・サポート・プライバシーポリシーのページ
+# 公開先: Worker「shizuka-camera-site」（sotto.seventh-well.com。旧 shizuka-camera.seventh-well.com は新しい住所へ転送）。中身は静的なページだけ
 repo = "kajisho5/shizuka-camera"
 
 # workers        … Worker（静的なページ）の公開
-# workers_routes … shizuka-camera.seventh-well.com へのつなぎ込み
+# workers_routes … sotto.seventh-well.com と shizuka-camera.seventh-well.com へのつなぎ込み
 permissions = ["workers", "workers_routes"]
 zones = ["seventh-well.com"]
 expires_days = 90
@@ -13,5 +13,13 @@ expires_days = 90
 zone = "seventh-well.com"
 type = "AAAA"
 name = "shizuka-camera"
+content = "100::"
+proxied = true
+
+# sotto.seventh-well.com（2026-12-12 からの住所）も同じく Cloudflare 経由にする目印
+[[dns]]
+zone = "seventh-well.com"
+type = "AAAA"
+name = "sotto"
 content = "100::"
 proxied = true
