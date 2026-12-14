@@ -1,8 +1,14 @@
 # ゆらしてナンボ（振動台タワー耐震選手権。ブラウザで遊ぶ耐震ゲーム）
-# 公開先: Worker「yurashite-nambo」（workers.dev の住所。中身は静的なページ1枚だけ）
+# 公開先: Worker「yurashite-nambo」（workers.dev の住所。ゲームの画面1枚と、ランキングの受け口）
 repo = "kajisho5/yurashite-nambo"
 
-# workers … Worker（静的なページ）の公開
-permissions = ["workers"]
+# workers … Worker の公開
+# d1      … ランキングの記録を置くデータベース（公開時のつなぎ込みに必要）
+permissions = ["workers", "d1"]
 zones = []
 expires_days = 90
+
+# ランキング（今日の地震の順位表）の記録
+[[d1]]
+name = "yurashite-nambo-rank"
+location = "apac"
