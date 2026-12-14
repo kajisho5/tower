@@ -1,0 +1,8 @@
+# ゆらしてナンボ（振動台タワー耐震選手権。ブラウザで遊ぶ耐震ゲーム）
+# 公開先: Worker「yurashite-nambo」（workers.dev の住所。中身は静的なページ1枚だけ）
+repo = "kajisho5/yurashite-nambo"
+
+# workers … Worker（静的なページ）の公開
+permissions = ["workers"]
+zones = []
+expires_days = 90
