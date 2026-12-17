@@ -1,0 +1,10 @@
+# NoteCue（発表者ノートを大きく読むカンペアプリ）の紹介・サポート・プライバシーポリシーのページ。
+# 中身は kajisho5/notecue の site/（静的なページだけの Worker）。
+repo = "kajisho5/notecue"
+
+# workers        … Worker「notecue-site」の公開
+# workers_routes … seventh-well.com/notecue へのつなぎ込み
+permissions = ["workers", "workers_routes"]
+zones = ["seventh-well.com"]
+
+expires_days = 90
