@@ -1,5 +1,0 @@
-# SEVENTHWELL の公式サイトの公開用トークン
-repo = "kajisho5/seventhwell-site"
-permissions = ["workers"]
-zones = []
-expires_days = 90
