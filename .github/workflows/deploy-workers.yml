@@ -15,6 +15,8 @@ on:
     secrets:
       CLOUDFLARE_API_TOKEN: { required: true }
       CLOUDFLARE_ACCOUNT_ID: { required: true }
+      # Worker に入れる鍵（省略可）。「名前=値」を1行に1つずつ書く。値が空のものがあれば、公開せずに止まる
+      WORKER_SECRETS: { required: false }
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -44,10 +46,33 @@ jobs:
         if: ${{ inputs.build-command != '' }}
         working-directory: ${{ inputs.working-directory }}
         run: ${{ inputs.build-command }}
+      # ビルドの後に行い、ビルドやテストからは鍵が見えないようにする
+      - name: Worker の鍵を用意
+        id: keys
+        env:
+          WORKER_SECRETS: ${{ secrets.WORKER_SECRETS }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          names = []
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              for line in filter(None, map(str.strip, os.environ["WORKER_SECRETS"].splitlines())):
+                  name, _, value = line.partition("=")
+                  if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", name) or name in os.environ:
+                      sys.exit("WORKER_SECRETS に、使えない名前があります（英大文字・数字・_ で「名前=値」と書いてください）")
+                  if not value:
+                      sys.exit(f"Worker に入れる鍵 {name} の値がありません。このリポの Secrets に入っているか確かめてください（kajisho5/tower の projects/ で用意するものは、tower の apply が終わると入ります）")
+                  print(f"::add-mask::{value}")
+                  env.write(f"{name}={value}\n")
+                  names.append(name)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("names<<END\n" + "\n".join(names) + "\nEND\n")
+          PY
       - name: 公開
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: ${{ inputs.working-directory }}
+          secrets: ${{ steps.keys.outputs.names }}
           command: ${{ inputs.command }}

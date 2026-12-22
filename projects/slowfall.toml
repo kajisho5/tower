@@ -21,3 +21,13 @@ type = "AAAA"
 name = "slowfall"
 content = "100::"
 proxied = true
+
+# ランキングに載せるときの、人が操作しているかの確認
+[[turnstile]]
+name = "slowfall"
+domains = ["slowfall.seventh-well.com"]
+
+# ランキングの記録に付ける印（署名）の鍵。GitHub の Secrets から消さないこと。
+# 消すと新しい鍵が作られ、それまでの記録がすべて一覧から外れる
+[[random]]
+name = "RANK_KEY"
