@@ -1,0 +1,9 @@
+# HOLDLINE の紹介サイト（holdlines.app）の公開用トークン。ドメインはアプリ側の wrangler の設定（custom_domain）で
+# 用意済みなので、DNS はここで触らない。
+# 同じドメインのルートはほかの Worker も使っているので、workers_routes（書き換え）は付けず、読み取りだけにする。
+# 公開する Worker はもうあるので、新しい Worker を作れる workers（Workers Admin）ではなく、既存のものだけを
+# 更新できる権限にする。
+repo = "kajisho5/holdline"
+permissions = ["Workers Scripts Write", "Account Settings Read", "Workers Routes Read"]
+zones = ["holdlines.app"]
+expires_days = 90
