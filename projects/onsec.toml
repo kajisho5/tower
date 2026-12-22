@@ -1,8 +1,17 @@
-# onsec の現場時計（時刻を返す小さなサーバーと、時計の画面）
-# 公開先: Worker「onsec」（onsec.<アカウント>.workers.dev）
+# onsec の現場時計（時刻を返す小さなサーバーと、時計の画面、紹介・プライバシーポリシー・サポートのページ）
+# 公開先: Worker「onsec」（onsec.seventh-well.com。配布済みのアプリが使う onsec.<アカウント>.workers.dev も残す）
 repo = "kajisho5/onsec"
 
-# workers … Worker の公開（画面のファイルも Worker から配る）
-permissions = ["workers"]
-zones = []
+# workers        … Worker の公開（画面のファイルも Worker から配る）
+# workers_routes … onsec.seventh-well.com へのつなぎ込み
+permissions = ["workers", "workers_routes"]
+zones = ["seventh-well.com"]
 expires_days = 90
+
+# onsec.seventh-well.com を Cloudflare 経由にするための目印（行き先は Worker が受ける）
+[[dns]]
+zone = "seventh-well.com"
+type = "AAAA"
+name = "onsec"
+content = "100::"
+proxied = true
