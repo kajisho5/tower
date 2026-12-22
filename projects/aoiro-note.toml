@@ -1,0 +1,8 @@
+# aoiro-note.com（個人事業主の青色申告と会計ソフトの実務メモ）
+# 公開先: Pages「aoiro-note」
+repo = "kajisho5/aoiro-note"
+
+# pages … Pages の公開
+permissions = ["pages"]
+zones = []
+expires_days = 90
