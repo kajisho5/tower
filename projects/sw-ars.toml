@@ -1,0 +1,5 @@
+# PULSE（sw-ars）の公開用トークン。ドメインは wrangler.jsonc の custom_domain で用意済みなので、DNS はここで触らない
+repo = "kajisho5/sw-ars"
+permissions = ["workers", "workers_routes"]
+zones = ["sw-ars.com"]
+expires_days = 90

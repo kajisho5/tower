@@ -1,0 +1,5 @@
+# FIRMWATCH の公開用トークン。D1「firmwatch」はリポ側の公開ワークフローが用意するので、ここには書かない
+repo = "kajisho5/firmwatch"
+permissions = ["workers", "d1"]
+zones = []
+expires_days = 90
