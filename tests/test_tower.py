@@ -5,8 +5,10 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import unittest
 import uuid
@@ -29,6 +31,7 @@ GROUPS = [
     {"id": "g-dns", "name": "DNS Write", "scopes": ["com.cloudflare.api.account.zone"]},
     {"id": "g-zone", "name": "Zone Read", "scopes": ["com.cloudflare.api.account.zone"]},
     {"id": "g-routes", "name": "Workers Routes Write", "scopes": ["com.cloudflare.api.account.zone"]},
+    {"id": "g-turnstile", "name": "Turnstile Sites Write", "scopes": ["com.cloudflare.api.account"]},
 ]
 
 
@@ -36,7 +39,8 @@ class FakeCF:
     def __init__(self):
         self.tokens = {"master": {"id": "master", "name": "tower master", "status": "active",
                                   "value": MASTER, "expires_on": None, "policies": []}}
-        self.kv, self.d1, self.r2 = [], [], []
+        self.kv, self.d1, self.r2, self.widgets = [], [], [], []
+        self.groups = list(GROUPS)
         self.zones = [{"id": "zone-fake", "name": "otter.example"}]
         self.dns = []
         self.calls = []
@@ -93,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
         if not path.startswith(A + "/tokens") and is_master:
             return self._err(403, "master has only token permissions")
         if path == A + "/tokens/permission_groups":
-            return self._ok(GROUPS)
+            return self._ok(cf.groups)
         if path == A + "/tokens/verify":
             return self._ok({"id": who["id"], "status": "active", "expires_on": who.get("expires_on")})
         if path == A + "/tokens" and method == "GET":
@@ -121,6 +125,7 @@ class Handler(BaseHTTPRequestHandler):
         elif "/r2/" in path: need = "g-r2"
         elif "/dns_records" in path: need = "g-dns"
         elif path == "/zones": need = "g-zone"
+        elif "/challenges/widgets" in path: need = "g-turnstile"
         if need and need not in names:
             return self._err(403, f"missing {need}")
         if path == A + "/storage/kv/namespaces":
@@ -143,6 +148,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == A + "/r2/buckets" and method == "POST":
             cf.r2.append(body["name"])
             return self._ok({"name": body["name"]})
+        m = re.fullmatch(A + r"/challenges/widgets(?:/(\w+))?", path)
+        if m:
+            if method == "GET" and not m.group(1):  # 一覧には鍵が入らない
+                return self._ok([{k: v for k, v in w.items() if k != "secret"} for w in cf.widgets], {"total_pages": 1})
+            if method == "POST":
+                cf.widgets.append(dict(body, sitekey="0x" + uuid.uuid4().hex, secret="0x4AAA" + uuid.uuid4().hex))
+                return self._ok(cf.widgets[-1])
+            for w in cf.widgets:
+                if w["sitekey"] == m.group(1):
+                    if method == "PUT":
+                        w.update(body)
+                    return self._ok(w)
         if path == "/zones":
             return self._ok([z for z in cf.zones if z["name"] == q.get("name")])
         m = re.fullmatch(r"/zones/([\w-]+)/dns_records(?:/(\w+))?", path)
@@ -171,6 +188,10 @@ import json, os, sys
 data = sys.stdin.read()
 if os.environ.get("FAKE_GH_FAIL"):
     sys.stderr.write("HTTP 403: Resource not accessible\\n"); sys.exit(1)
+if sys.argv[1:3] == ["secret", "list"]:
+    done = [json.loads(x) for x in open(os.environ["FAKE_GH_LOG"])] if os.path.exists(os.environ["FAKE_GH_LOG"]) else []
+    repo = sys.argv[sys.argv.index("--repo") + 1]
+    print(json.dumps([{"name": c["args"][2]} for c in done if c["args"][:2] == ["secret", "set"] and repo in c["args"]])); sys.exit(0)
 with open(os.environ["FAKE_GH_LOG"], "a") as f:
     f.write(json.dumps({"args": sys.argv[1:], "stdin": data}) + "\\n")
 """
@@ -314,6 +335,81 @@ proxied = true
         self.assertEqual(len(self.cf.dns), 1)
         self.assertEqual([t["id"] for t in self.app_tokens()], [before])
 
+    GUARD = '''
+repo = "kajisho5/sample-otter-app"
+permissions = ["workers"]
+[[turnstile]]
+name = "otter-app"
+domains = ["otter.example"]
+[[random]]
+name = "OTTER_KEY"
+'''
+
+    def shown(self, out):  # 伏せ字の指示行（::add-mask::）を除いた、ログに見える分
+        return "\n".join(l for l in out.splitlines() if not l.startswith("::add-mask::"))
+
+    def secrets_set(self):
+        return [(c["args"][2], c["stdin"]) for c in self.gh_calls() if c["args"][:2] == ["secret", "set"]]
+
+    def test_turnstile_and_random_key(self):
+        self.project("otter.toml", self.GUARD)
+        os.environ["GITHUB_ACTIONS"] = "true"
+        try:
+            code, out = self.run_tower("apply")
+        finally:
+            os.environ.pop("GITHUB_ACTIONS")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(w["name"], w["domains"], w["mode"]) for w in self.cf.widgets], [("otter-app", ["otter.example"], "managed")])
+        secrets = dict(self.secrets_set())
+        w = self.cf.widgets[0]
+        self.assertEqual(secrets["CF_TURNSTILE_OTTER_APP_SECRET"], w["secret"])
+        vars_ = {c["args"][2]: c["args"][-1] for c in self.gh_calls() if c["args"][:2] == ["variable", "set"]}
+        self.assertEqual(vars_, {"CF_TURNSTILE_OTTER_APP_SITEKEY": w["sitekey"]})
+        self.assertGreaterEqual(len(secrets["OTTER_KEY"]), 48)
+        for value in (w["secret"], secrets["OTTER_KEY"]):
+            self.assertNotIn(value, self.shown(out))
+            self.assertIn("::add-mask::" + value, out)
+        # 作業用のトークンは残らず、アプリのトークンには Turnstile の権限が付かない
+        self.assertFalse([t for t in self.cf.tokens.values() if t["name"].startswith("tower-temp:")])
+        self.assertEqual({g["id"] for p in self.app_tokens()[0]["policies"] for g in p["permission_groups"]}, {"g-workers", "g-acctset"})
+
+        # 2回目：増えない。乱数の鍵は作り直さない（前の鍵で付けた印が確かめられなくなるため）
+        code, out = self.run_tower("apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(self.cf.widgets), 1)
+        self.assertEqual(len([n for n, _ in self.secrets_set() if n == "OTTER_KEY"]), 1)
+
+        # ドメインを足すと、同じものを書き換える
+        self.project("otter.toml", self.GUARD.replace('["otter.example"]', '["otter.example", "www.otter.example"]'))
+        code, out = self.run_tower("apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(x["sitekey"], x["domains"]) for x in self.cf.widgets], [(w["sitekey"], ["otter.example", "www.otter.example"])])
+
+    def test_turnstile_problem_stays_in_its_project(self):
+        self.cf.groups = [g for g in GROUPS if g["id"] != "g-turnstile"]  # 権限の名前が変わって見つからないとき
+        self.project("a-guard.toml", self.GUARD)
+        self.project("b-plain.toml", self.BASIC.replace("sample-otter-app", "sample-other-app"))
+        code, out = self.run_tower("apply")
+        self.assertEqual(code, 1)
+        self.assertIn("見つからない権限: turnstile", out)
+        self.assertEqual([d["name"] for d in self.cf.d1], ["otter-db"])  # ほかのリポの分は進む
+
+    def test_random_key_is_not_made_when_list_fails(self):
+        self.project("otter.toml", self.GUARD.split("[[turnstile]]")[0].replace('permissions = ["workers"]\n', "") + '[[random]]\nname = "OTTER_KEY"\n')
+        os.environ["FAKE_GH_FAIL"] = "1"
+        code, out = self.run_tower("apply")
+        self.assertEqual(code, 1)
+        self.assertIn("gh secret list", out)
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_validate_guard_settings(self):
+        self.project("bad.toml", 'repo = "kajisho5/sample-otter-app"\n[[turnstile]]\nname = "otter"\ndomains = []\nmode = "hard"\n'
+                     '[[random]]\nname = "otter-key"\n[[random]]\nname = "CLOUDFLARE_API_TOKEN"\n')
+        code, out = self.run_tower("validate")
+        self.assertEqual(code, 1)
+        for word in ("domains", "mode", "otter-key", "CLOUDFLARE_API_TOKEN"):
+            self.assertIn(word, out)
+
     def test_fresh_token_is_given_time(self):
         # 作ったばかりの一時トークンが、最初の2回は「認証エラー」になる（Cloudflare 側に行き渡る前）
         self.cf.slow_tokens = 2
@@ -370,11 +466,11 @@ proxied = true
             self.assertIn("親トークンの期限", f.read())
 
     def test_dry_run_changes_nothing(self):
-        self.project("otter.toml", self.BASIC)
+        self.project("otter.toml", self.BASIC + self.GUARD.split('permissions = ["workers"]')[1])
         code, out = self.run_tower("apply", "--dry-run")
         self.assertEqual(code, 0, out)
         self.assertEqual(list(self.cf.tokens), ["master"])
-        self.assertFalse(self.cf.kv or self.cf.d1 or self.cf.dns)
+        self.assertFalse(self.cf.kv or self.cf.d1 or self.cf.dns or self.cf.widgets)
         self.assertEqual(self.gh_calls(), [])
         self.assertIn("[予定]", out)
 
@@ -399,6 +495,27 @@ proxied = true
         code, out = self.run_tower("apply")
         self.assertIn("old", self.cf.tokens)
         self.assertIn("設定にないリポ", out)
+
+    def test_deploy_workers_key_step(self):
+        """公開のワークフローの「Worker の鍵を用意」を取り出して動かす"""
+        with open(os.path.join(os.path.dirname(HERE), ".github", "workflows", "deploy-workers.yml"), encoding="utf-8") as f:
+            script = textwrap.dedent(re.search(r"python3 - <<'PY'\n(.*?)\n\s+PY\n", f.read(), re.S).group(1))
+
+        def run(text):
+            d = tempfile.mkdtemp(dir=self.tmp)
+            env = {"PATH": os.environ["PATH"], "GITHUB_ENV": d + "/env", "GITHUB_OUTPUT": d + "/out", "WORKER_SECRETS": text}
+            r = subprocess.run([sys.executable, "-"], input=script, text=True, capture_output=True, env=env)
+            read = lambda p: open(p).read() if os.path.exists(p) else ""
+            return r.returncode, r.stdout + r.stderr, read(d + "/env"), read(d + "/out").split("\n")[1:-2]
+
+        self.assertEqual(run(""), (0, "", "", [""]))  # 鍵を使わないリポは、これまでどおり
+        code, out, env, names = run("OTTER_KEY=abc=def\nTURNSTILE_SECRET=0xotter\n")
+        self.assertEqual((code, env, names), (0, "OTTER_KEY=abc=def\nTURNSTILE_SECRET=0xotter\n", ["OTTER_KEY", "TURNSTILE_SECRET"]))
+        self.assertEqual(self.shown(out), "")  # 値は、伏せ字の指示行にしか出ない
+        for bad, word in (("OTTER_KEY=\nB=x", "OTTER_KEY"), ("PATH=/otter", "使えない名前"), ("otter=1", "使えない名前")):
+            code, out, env, names = run(bad)
+            self.assertEqual((code, names), (1, []), bad)
+            self.assertIn(word, out)
 
     def test_missing_secrets_message(self):
         os.environ.pop("CLOUDFLARE_API_TOKEN")

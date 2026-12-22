@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -50,9 +51,12 @@ PRESETS: dict[str, tuple[list[list[str]], str]] = {
     "d1": ([["D1 Write", "D1 Edit"]], "account"),
     "r2": ([["Workers R2 Storage Write", "Workers R2 Storage Edit"]], "account"),
     "dns": ([["DNS Write", "DNS Edit"], ["Zone Read"]], "zone"),
+    "turnstile": ([["Turnstile Sites Write", "Turnstile Sites Edit", "Turnstile Write", "Turnstile Edit"]], "account"),
 }
 # tower 自身が作業する間だけ使う一時トークンの権限
 WORK_PRESETS = ["kv", "d1", "r2", "dns"]
+
+TURNSTILE_MODES = ("managed", "non-interactive", "invisible")
 
 # 作ったばかりのトークンが 401 のときに待つ秒数（合計で約40秒）。テストでは短くする
 FRESH_TOKEN_WAITS = [float(x) for x in os.environ.get("TOWER_FRESH_TOKEN_WAITS", "2,4,8,12,15").split(",") if x]
@@ -119,13 +123,24 @@ def validate_project(p: dict) -> list[str]:
     days = p.get("expires_days", 90)
     if not isinstance(days, int) or not 1 <= days <= 365:
         errs.append(f"{f}: expires_days は 1〜365 の数字にしてください")
-    for kind, field in (("kv", "title"), ("d1", "name"), ("r2", "name")):
+    for kind, field in (("kv", "title"), ("d1", "name"), ("r2", "name"), ("turnstile", "name"), ("random", "name")):
         for item in p.get(kind, []):
             if not isinstance(item, dict) or not isinstance(item.get(field), str) or not item[field]:
                 errs.append(f"{f}: [[{kind}]] には {field} が必要です")
     for rec in p.get("dns", []):
         if not isinstance(rec, dict) or not all(isinstance(rec.get(k), str) for k in ("zone", "type", "name", "content")):
             errs.append(f"{f}: [[dns]] には zone・type・name・content が必要です")
+    for item in p.get("turnstile", []):
+        domains = item.get("domains") if isinstance(item, dict) else None
+        if not isinstance(domains, list) or not 1 <= len(domains) <= 10 or not all(isinstance(d, str) and d for d in domains):
+            errs.append(f"{f}: [[turnstile]] の domains に、使うドメインを1〜10個書いてください")
+        if isinstance(item, dict) and item.get("mode", "managed") not in TURNSTILE_MODES:
+            errs.append(f"{f}: [[turnstile]] の mode は {' / '.join(TURNSTILE_MODES)} のどれかにしてください")
+    for item in p.get("random", []):
+        name = item.get("name") if isinstance(item, dict) else None
+        if isinstance(name, str) and (not SECRET_RE.match(name) or name.startswith(("CLOUDFLARE_", "CF_", "GITHUB_"))
+                                      or name in (p.get("secret_token"), p.get("secret_account"))):
+            errs.append(f"{f}: [[random]] の name「{name}」は使えません（英大文字・数字・_ だけ。CLOUDFLARE_・CF_・GITHUB_ で始まるものは、ほかで使います）")
     unknown = [x for x in perms if x not in PRESETS and x.lower() == x and " " not in x]
     if unknown:
         errs.append(f"{f}: 知らないあだ名 {unknown}（使えるのは {', '.join(PRESETS)}、"
@@ -293,15 +308,19 @@ class GitHub:
     def __init__(self, dry: bool):
         self.dry = dry
 
-    def _run(self, args: list[str], body: str) -> None:
+    def _run(self, args: list[str], body: str) -> str:
         if self.dry:
-            return
+            return ""
         r = subprocess.run(["gh", *args], input=body, text=True, capture_output=True)
         if r.returncode != 0:
             raise TowerError(f"gh {' '.join(args[:3])} が失敗: {r.stderr.strip()}")
+        return r.stdout
 
     def set_secret(self, repo: str, name: str, value: str) -> None:
         self._run(["secret", "set", name, "--repo", repo], value)
+
+    def secret_names(self, repo: str) -> set[str]:
+        return {s["name"] for s in json.loads(self._run(["secret", "list", "--repo", repo, "--json", "name"], ""))}
 
     def set_variable(self, repo: str, name: str, value: str) -> None:
         self._run(["variable", "set", name, "--repo", repo, "--body", value], "")
@@ -336,14 +355,14 @@ class Report:
 class Temp:
     """作業の間だけ使う一時トークン（1時間で切れる。終わったら消す）。"""
 
-    def __init__(self, cf: Cloudflare, groups: list[dict], dry: bool):
-        self.cf, self.groups, self.dry = cf, groups, dry
+    def __init__(self, cf: Cloudflare, groups: list[dict], dry: bool, presets: list[str] = WORK_PRESETS):
+        self.cf, self.groups, self.dry, self.presets = cf, groups, dry, presets
         self.tok: dict | None = None
 
     def __enter__(self):
         if self.dry:
             return self
-        perms = resolve_permissions(self.groups, WORK_PRESETS)
+        perms = resolve_permissions(self.groups, self.presets)
         run = os.environ.get("GITHUB_RUN_ID", "local")
         self.tok = self.cf.create_token(f"{TEMP_PREFIX}{run}", build_policies(self.cf.account, perms, None), 1 / 24)
         return self
@@ -426,6 +445,20 @@ def ensure_resources(cf: Cloudflare, temp: Temp, gh: GitHub, p: dict, rep: Repor
             cf.call("POST", f"/accounts/{a}/r2/buckets", body, token=t)
             rep.ok(f"R2「{name}」を作成")
 
+    if p.get("turnstile"):
+        ensure_turnstile(cf, temp, gh, p, rep)
+
+    for item in p.get("random", []):
+        name = item["name"]
+        if temp.dry:
+            rep.ok(f"[予定] 乱数の鍵 {name} を、なければ作る"); continue
+        # 作り直さない。前の鍵で付けた印や暗号が、確かめられなくなるため
+        if name not in gh.secret_names(repo):
+            value = secrets.token_urlsafe(48)
+            mask(value)
+            gh.set_secret(repo, name, value)
+            rep.ok(f"乱数の鍵 {name} を作って {repo} の Secrets に入れた")
+
     for rec in p.get("dns", []):
         zid = zone_ids(cf, temp, [rec["zone"]], zcache)[0]
         fqdn = rec["zone"] if rec["name"] in ("@", "") else f"{rec['name']}.{rec['zone']}"
@@ -450,6 +483,30 @@ def ensure_resources(cf: Cloudflare, temp: Temp, gh: GitHub, p: dict, rep: Repor
         elif not any(c.get("content") == want["content"] for c in cur):
             cf.call("POST", f"/zones/{zid}/dns_records", want, token=t)
             rep.ok(f"DNS {want['type']} {fqdn} を追加")
+
+
+def ensure_turnstile(cf: Cloudflare, temp: Temp, gh: GitHub, p: dict, rep: Report) -> None:
+    """人が操作しているかの確認（Turnstile）を用意し、番号を Variables に、鍵を Secrets に入れる。"""
+    base = f"/accounts/{cf.account}/challenges/widgets"
+    # 使うリポがあるときだけ、この権限だけを持つ一時トークンを別に作る。権限が見つからなくても、ほかのリポの作業は止まらない
+    with Temp(cf, temp.groups, temp.dry, ["turnstile"]) as only:
+        for item in p["turnstile"]:
+            name = item["name"]
+            want = {"name": name, "domains": item["domains"], "mode": item.get("mode", "managed")}
+            if temp.dry:
+                rep.ok(f"[予定] Turnstile「{name}」を用意（{', '.join(want['domains'])}）"); continue
+            found = [w for w in cf.all_pages(base, token=only.value) if w.get("name") == name]
+            if found:
+                w = cf.call("GET", f"{base}/{found[0]['sitekey']}", token=only.value)["result"]
+                if sorted(w.get("domains") or []) != sorted(want["domains"]) or w.get("mode") != want["mode"]:
+                    w = cf.call("PUT", f"{base}/{w['sitekey']}", want, token=only.value)["result"]
+                    rep.ok(f"Turnstile「{name}」を書き換え")
+            else:
+                w = cf.call("POST", base, want, token=only.value)["result"]
+                rep.ok(f"Turnstile「{name}」を作成")
+            mask(w["secret"])
+            gh.set_variable(p["repo"], f"CF_TURNSTILE_{env_name(name)}_SITEKEY", w["sitekey"])
+            gh.set_secret(p["repo"], f"CF_TURNSTILE_{env_name(name)}_SECRET", w["secret"])
 
 
 def issue_token(cf: Cloudflare, gh: GitHub, groups: list[dict], temp: Temp, p: dict,

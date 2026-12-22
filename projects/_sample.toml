@@ -42,3 +42,15 @@ name = "sample-otter-db"
 # name = "otter"              # otter.example.com。ドメインそのものは "@"
 # content = "sample-otter-app.example.workers.dev"
 # proxied = true
+
+# 人が操作しているかの確認（Cloudflare Turnstile）。用意した番号は配布先リポの Variables に
+# CF_TURNSTILE_<名前>_SITEKEY、鍵は Secrets に CF_TURNSTILE_<名前>_SECRET として入ります。
+# [[turnstile]]
+# name = "sample-otter-app"
+# domains = ["otter.example.com"]
+# mode = "managed"            # managed / non-interactive / invisible（省略すると managed）
+
+# 署名などに使う乱数の鍵。なければ作って、配布先リポの Secrets にこの名前で入れます。
+# 作り直しはしません（前の鍵で付けた署名が確かめられなくなるため）。
+# [[random]]
+# name = "OTTER_KEY"
