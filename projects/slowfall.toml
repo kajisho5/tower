@@ -1,0 +1,23 @@
+# SLOWFALL（ブラウザで遊ぶスノーボードゲーム。画面・素材の配信と、ランキングのサーバー）
+# 公開先: Worker「slowfall」（slowfall.seventh-well.com）
+repo = "kajisho5/slowfall"
+
+# workers        … Worker の公開（画面のファイルも Worker から配る）
+# workers_routes … slowfall.seventh-well.com へのつなぎ込み
+# d1             … ランキングの記録を置くデータベース（公開時のつなぎ込みと、表の作成に必要）
+permissions = ["workers", "workers_routes", "d1"]
+zones = ["seventh-well.com"]
+expires_days = 90
+
+# ランキングの記録
+[[d1]]
+name = "slowfall-rank"
+location = "apac"
+
+# slowfall.seventh-well.com を Cloudflare 経由にするための目印（行き先は Worker が受ける）
+[[dns]]
+zone = "seventh-well.com"
+type = "AAAA"
+name = "slowfall"
+content = "100::"
+proxied = true
