@@ -1,10 +1,19 @@
 # NoteCue（発表者ノートを大きく読むカンペアプリ）の紹介・サポート・プライバシーポリシーのページ。
-# 中身は kajisho5/notecue の site/（静的なページだけの Worker）。
+# 公開先: Worker「notecue-site」（notecue.seventh-well.com）。中身は kajisho5/notecue の site/
+# 前のアドレス seventh-well.com/notecue は、新しいアドレスへ転送する（公開中のアプリと App Store が使っているので残す）
 repo = "kajisho5/notecue"
 
 # workers        … Worker「notecue-site」の公開
-# workers_routes … seventh-well.com/notecue へのつなぎ込み
+# workers_routes … notecue.seventh-well.com と seventh-well.com/notecue へのつなぎ込み
 permissions = ["workers", "workers_routes"]
 zones = ["seventh-well.com"]
 
 expires_days = 90
+
+# notecue.seventh-well.com を Cloudflare 経由にするための目印（行き先は Worker が受ける）
+[[dns]]
+zone = "seventh-well.com"
+type = "AAAA"
+name = "notecue"
+content = "100::"
+proxied = true
