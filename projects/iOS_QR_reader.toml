@@ -1,0 +1,9 @@
+# 誠実QRリーダー（iPhone の QR コードリーダー）の紹介・サポート・プライバシーポリシーのページの公開用トークン
+# 公開先: Worker「seijitsuqr」（seijitsuqr.seventh-well.com）。中身は kajisho5/iOS_QR_reader の site/
+# ドメインはアプリ側の wrangler の設定（custom_domain）で用意済みなので、DNS はここで触らない。
+# 公開する Worker はもうあるので、新しい Worker を作れる workers（Workers Admin）ではなく、既存のものだけを
+# 更新できる権限にする。同じドメインのルートはほかの Worker も使っているので、読み取りだけにする。
+repo = "kajisho5/iOS_QR_reader"
+permissions = ["Workers Scripts Write", "Account Settings Read", "Workers Routes Read"]
+zones = ["seventh-well.com"]
+expires_days = 90
