@@ -1,0 +1,17 @@
+# 一投一銘（ブラウザで遊ぶ投扇興のゲーム。いまは、画面と素材の配信だけ）
+# 公開先: Worker「tosenkyo」（tosenkyo.seventh-well.com）
+repo = "kajisho5/tosenkyo"
+
+# workers        … Worker の公開（画面のファイルも Worker から配る）
+# workers_routes … tosenkyo.seventh-well.com へのつなぎ込み
+permissions = ["workers", "workers_routes"]
+zones = ["seventh-well.com"]
+expires_days = 90
+
+# tosenkyo.seventh-well.com を Cloudflare 経由にするための目印（行き先は Worker が受ける）
+[[dns]]
+zone = "seventh-well.com"
+type = "AAAA"
+name = "tosenkyo"
+content = "100::"
+proxied = true
