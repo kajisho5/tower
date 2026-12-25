@@ -1,12 +1,18 @@
-# 一投一銘（ブラウザで遊ぶ投扇興のゲーム。いまは、画面と素材の配信だけ）
+# 一投一銘（ブラウザで遊ぶ投扇興のゲーム。画面・素材の配信と、順位のサーバー）
 # 公開先: Worker「tosenkyo」（tosenkyo.seventh-well.com）
 repo = "kajisho5/tosenkyo"
 
-# workers        … Worker の公開（画面のファイルも Worker から配る）
+# workers        … Worker の公開（画面のファイルも Worker から配る。番号札の Durable Objects もここに含まれる）
 # workers_routes … tosenkyo.seventh-well.com へのつなぎ込み
-permissions = ["workers", "workers_routes"]
+# d1             … 順位の記録を置くデータベース（公開時のつなぎ込みと、表の作成に必要）
+permissions = ["workers", "workers_routes", "d1"]
 zones = ["seventh-well.com"]
 expires_days = 90
+
+# 順位の記録
+[[d1]]
+name = "tosenkyo-rank"
+location = "apac"
 
 # tosenkyo.seventh-well.com を Cloudflare 経由にするための目印（行き先は Worker が受ける）
 [[dns]]
@@ -15,3 +21,12 @@ type = "AAAA"
 name = "tosenkyo"
 content = "100::"
 proxied = true
+
+# 順位に載せるときの、人が操作しているかの確認
+[[turnstile]]
+name = "tosenkyo"
+domains = ["tosenkyo.seventh-well.com"]
+
+# サーバーだけが持つ鍵。人の指と機械の動きを見分ける線を、公開しているプログラムから読み取れないようにずらす
+[[random]]
+name = "GAME_KEY"
