@@ -2,8 +2,8 @@
 # 公開先: Worker「hljomr-site」（hljomr.seventh-well.com）。中身は kajisho5/hljomr の site/（ファイルを置くだけ）
 repo = "kajisho5/hljomr"
 
-# workers        … Worker「hljomr-site」の公開
-# workers_routes … hljomr.seventh-well.com へのつなぎ込み
+# workers        … Worker「hljomr-site」の公開に使う（権限が届く範囲は、アカウントの Workers 全体）
+# workers_routes … hljomr.seventh-well.com へのつなぎ込みに使う（権限が届く範囲は、seventh-well.com 全体）
 permissions = ["workers", "workers_routes"]
 zones = ["seventh-well.com"]
 expires_days = 90
